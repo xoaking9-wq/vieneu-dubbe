@@ -29,6 +29,8 @@ Tải artifact `VieNeuDubber-Windows` từ tab **Actions** của GitHub, giải 
 
 Mặc định app dùng `pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen` và tên giọng `Ngọc Huyền`. Có thể đổi model trong giao diện hoặc đặt `VIENEU_MODEL_REPO`. Lần đầu nạp model cần kết nối Hugging Face và đủ dung lượng lưu model. Nếu repository là LoRA adapter chưa merge, cần dùng checkpoint đã merge theo hướng dẫn của model/VieNeu-TTS; adapter thô không phải lúc nào cũng nạp được trực tiếp bằng `backbone_repo`.
 
-Nhận dạng SRT dùng Faster-Whisper. `large-v3-turbo` cho độ chính xác tốt hơn nhưng tải model lớn và cần nhiều bộ nhớ; `small` hoặc `medium` nhẹ hơn. Chọn **Tự nhận diện** hoặc đặt ngôn ngữ rõ ràng. Model được tải lần đầu và cache cục bộ.
+Nhận dạng SRT dùng Faster-Whisper, mặc định chọn `large-v3-turbo`; `small` hoặc `medium` nhẹ hơn. App chọn CUDA nếu CTranslate2 phát hiện được GPU NVIDIA, nếu không sẽ chạy bằng CPU. Chọn **Tự nhận diện** hoặc đặt ngôn ngữ rõ ràng. Model được tải lần đầu và cache cục bộ.
+
+**Lưu ý tăng tốc GPU trên Windows:** Có card NVIDIA thôi chưa đủ. Faster-Whisper cần CUDA 12 cuBLAS và cuDNN 9 tương thích với driver; bản `.exe` hiện không đóng gói các thư viện CUDA này. Nếu thiếu chúng, app tự dùng CPU. Thông tin thiết bị được dùng sẽ hiện sau khi tạo SRT; lệnh `VieNeuDubber.exe --self-test` cũng báo CTranslate2 có nhìn thấy CUDA hay không. Xem yêu cầu cập nhật tại [Faster-Whisper](https://github.com/SYSTRAN/faster-whisper#gpu).
 
 Giọng đọc bắt đầu theo timestamp của từng câu SRT; câu đọc dài hơn khoảng trống sẽ chồng lên câu kế tiếp. Video giữ nguyên độ dài và hình ảnh; nếu video không có âm thanh, app chỉ thêm track giọng đọc.

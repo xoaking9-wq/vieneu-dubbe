@@ -76,10 +76,12 @@ def load_model(model_repo: str) -> tuple[Any, str]:
 
 
 @lru_cache(maxsize=1)
-def _load_asr_model(model_size: str) -> Any:
+def _load_asr_model(model_size: str) -> tuple[Any, str]:
+    import ctranslate2
     from faster_whisper import WhisperModel
 
-    return WhisperModel(model_size, device="auto", compute_type="auto")
+    device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+    return WhisperModel(model_size, device=device, compute_type="auto"), device
 
 
 def transcribe_to_srt(
@@ -122,7 +124,7 @@ def transcribe_to_srt(
             raise gr.Error(f"Không đọc được âm thanh video: {message}")
 
         progress(0, desc="Đang nạp model nhận dạng tiếng nói")
-        model = _load_asr_model(model_size)
+        model, device = _load_asr_model(model_size)
         segments, info = model.transcribe(
             str(audio_path),
             language=language or None,
@@ -140,7 +142,8 @@ def transcribe_to_srt(
         srt_path.write_text(contents, encoding="utf-8")
         return str(srt_path), (
             f"Đã tạo {len(rows)} đoạn phụ đề "
-            f"(ngôn ngữ: {info.language}, model: {model_size}). "
+            f"(ngôn ngữ: {info.language}, model: {model_size}, "
+            f"thiết bị: {'NVIDIA CUDA' if device == 'cuda' else 'CPU'}). "
             "Bạn có thể sửa SRT rồi tạo video lồng tiếng."
         )
     except gr.Error:
@@ -329,10 +332,19 @@ if __name__ == "__main__":
 
         if not callable(WhisperModel):
             raise RuntimeError("Faster-Whisper did not load correctly.")
+        cuda_devices = ctranslate2.get_cuda_device_count()
         for tool in (ffmpeg, ffprobe):
             result = subprocess.run([tool, "-version"], capture_output=True, text=True)
             if result.returncode:
                 raise RuntimeError(f"{Path(tool).name} failed to start: {result.stderr.strip()}")
-        print(f"VieNeu Dubber runtime ready (CTranslate2 {ctranslate2.__version__}).")
+        asr_device = (
+            f"NVIDIA CUDA ({cuda_devices} device(s))"
+            if cuda_devices
+            else "CPU (CUDA unavailable)"
+        )
+        print(
+            f"VieNeu Dubber runtime ready (CTranslate2 {ctranslate2.__version__}; "
+            f"ASR device: {asr_device})."
+        )
     else:
         app.launch(server_name="127.0.0.1", inbrowser=True)
