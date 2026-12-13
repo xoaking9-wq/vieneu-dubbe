@@ -29,7 +29,7 @@ Mở liên kết trên, đăng nhập GitHub nếu được hỏi, kéo xuống 
 
 4. Mở địa chỉ local Gradio in ra, chọn video và bấm **Nghe video và tạo SRT**, hoặc tải SRT có sẵn lên. Sau đó nạp model giọng, chỉnh âm lượng rồi tạo video.
 
-Mặc định app dùng `pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen` và tên giọng `Ngọc Huyền`. Có thể đổi model trong giao diện hoặc đặt `VIENEU_MODEL_REPO`. Lần đầu nạp model cần kết nối Hugging Face và đủ dung lượng lưu model. Nếu repository là LoRA adapter chưa merge, cần dùng checkpoint đã merge theo hướng dẫn của model/VieNeu-TTS; adapter thô không phải lúc nào cũng nạp được trực tiếp bằng `backbone_repo`.
+Mặc định app dùng LoRA `pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen` trên base model `pnnbao-ump/VieNeu-TTS-0.3B`; hai model được tải riêng lần đầu. LoRA cần các dependency legacy/PEFT được đóng gói cùng app. Khi tạo video, tải lên audio mẫu giọng Ngọc Huyền và nhập chính xác câu nói trong mẫu để model clone giọng. Nên dùng đoạn WAV rõ tiếng, không nhạc nền.
 
 Nhận dạng SRT dùng Faster-Whisper, mặc định chọn `large-v3-turbo`; `small` hoặc `medium` nhẹ hơn. App chọn CUDA nếu CTranslate2 phát hiện được GPU NVIDIA, nếu không sẽ chạy bằng CPU. Chọn **Tự nhận diện** hoặc đặt ngôn ngữ rõ ràng. Model được tải lần đầu và cache cục bộ.
 

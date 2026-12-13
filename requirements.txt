@@ -1,5 +1,6 @@
 gradio>=5.0
 numpy>=1.26
 soundfile>=0.12
-vieneu>=0.3
+vieneu[legacy]>=0.3
+peft>=0.13
 faster-whisper>=1.0

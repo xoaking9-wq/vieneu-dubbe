@@ -17,6 +17,7 @@ from srt_writer import format_srt
 
 
 DEFAULT_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen"
+BASE_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B"
 OUTPUT_DIR = Path(__file__).parent / "outputs"
 
 
@@ -60,19 +61,29 @@ def _probe_video(path: str, ffprobe: str) -> tuple[float, bool]:
 
 
 def load_model(model_repo: str) -> tuple[Any, str]:
-    from vieneu import Vieneu
-
     repo = model_repo.strip()
     if not repo:
-        raise gr.Error("Nhập model repository trên Hugging Face.")
+        raise gr.Error("Nhập LoRA model repository trên Hugging Face.")
+    if "lora" not in repo.lower():
+        raise gr.Error("Model Ngọc Huyền cần một repository LoRA tương thích với VieNeu-TTS-0.3B.")
     try:
-        tts = Vieneu(mode="v3turbo", backbone_repo=repo, device="auto")
+        import torch
+        from vieneu import Vieneu
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        tts = Vieneu(
+            mode="standard",
+            backbone_repo=BASE_MODEL,
+            backbone_device=device,
+            codec_device="cpu",
+        )
+        tts.load_lora_adapter(repo)
     except Exception as exc:
         raise gr.Error(
-            "Không tải được model. Kiểm tra model ID/quyền truy cập và cấu hình model "
-            f"theo VieNeu-TTS. Chi tiết: {exc}"
+            "Không tải được LoRA Ngọc Huyền. Hãy kiểm tra model ID/quyền truy cập, "
+            f"kết nối Internet và base model {BASE_MODEL}. Chi tiết: {exc}"
         ) from exc
-    return tts, f"Đã nạp model: {repo}"
+    return tts, f"Đã nạp LoRA: {repo} trên base model {BASE_MODEL} ({device})."
 
 
 @lru_cache(maxsize=1)
@@ -158,7 +169,8 @@ def dub_video(
     video_path: str | None,
     srt_path: str | None,
     tts: Any,
-    voice_name: str,
+    reference_audio: str | None,
+    reference_text: str,
     original_volume: float,
     voice_volume: float,
     progress: gr.Progress = gr.Progress(),
@@ -167,8 +179,10 @@ def dub_video(
         raise gr.Error("Hãy nạp model trước.")
     if not video_path or not srt_path:
         raise gr.Error("Hãy chọn cả video và file SRT.")
-    if not voice_name.strip():
-        raise gr.Error("Nhập tên giọng có trong model.")
+    if not reference_audio:
+        raise gr.Error("Hãy tải audio mẫu giọng Ngọc Huyền lên.")
+    if not reference_text.strip():
+        raise gr.Error("Nhập chính xác nội dung được nói trong audio mẫu.")
 
     ffmpeg, ffprobe = _require_media_tools()
     try:
@@ -190,6 +204,10 @@ def dub_video(
         raise gr.Error(f"Không đọc được video: {message}") from exc
     sample_rate = int(getattr(tts, "sample_rate", 48_000))
     track = np.zeros(int(np.ceil(duration * sample_rate)), dtype=np.float32)
+    try:
+        reference_codes = tts.encode_reference(reference_audio)
+    except Exception as exc:
+        raise gr.Error(f"Không xử lý được audio mẫu giọng: {exc}") from exc
     for index, cue in enumerate(cues, start=1):
         progress(index / len(cues), desc=f"Đang đọc câu {index}/{len(cues)}")
         if cue.start_ms / 1000 >= duration:
@@ -197,7 +215,8 @@ def dub_video(
         try:
             speech = tts.infer(
                 cue.text,
-                voice=voice_name.strip(),
+                ref_codes=reference_codes,
+                ref_text=reference_text.strip(),
                 show_progress=False,
                 apply_watermark=False,
             )
@@ -276,7 +295,11 @@ with gr.Blocks(title="VieNeu Dubber") as app:
     )
     model_state = gr.State(None)
     with gr.Row():
-        model_repo = gr.Textbox(label="Hugging Face model", value=os.getenv("VIENEU_MODEL_REPO", DEFAULT_MODEL))
+        model_repo = gr.Textbox(
+            label="Ngọc Huyền LoRA (Hugging Face model)",
+            value=os.getenv("VIENEU_MODEL_REPO", DEFAULT_MODEL),
+            info=f"LoRA dùng chung base model {BASE_MODEL}.",
+        )
         load_button = gr.Button("Nạp model", variant="primary")
     model_status = gr.Markdown("Model chưa được nạp.")
     load_button.click(load_model, inputs=model_repo, outputs=[model_state, model_status])
@@ -311,7 +334,15 @@ with gr.Blocks(title="VieNeu Dubber") as app:
             inputs=[video_input, asr_model, asr_language],
             outputs=[srt_input, transcribe_status],
         )
-    voice_name = gr.Textbox(label="Tên giọng trong model", value="Ngọc Huyền")
+    reference_audio = gr.Audio(
+        label="Audio mẫu giọng Ngọc Huyền (nên dùng đoạn rõ tiếng)",
+        type="filepath",
+        format="wav",
+    )
+    reference_text = gr.Textbox(
+        label="Nội dung chính xác trong audio mẫu",
+        placeholder="Gõ đúng từng từ được nói trong audio mẫu",
+    )
     original_volume = gr.Slider(0, 150, value=20, step=1, label="Âm lượng tiếng gốc (%)")
     voice_volume = gr.Slider(0, 200, value=100, step=1, label="Âm lượng giọng đọc (%)")
     render_button = gr.Button("Tạo video lồng tiếng", variant="primary")
@@ -319,7 +350,15 @@ with gr.Blocks(title="VieNeu Dubber") as app:
     status = gr.Markdown()
     render_button.click(
         dub_video,
-        inputs=[video_input, srt_input, model_state, voice_name, original_volume, voice_volume],
+        inputs=[
+            video_input,
+            srt_input,
+            model_state,
+            reference_audio,
+            reference_text,
+            original_volume,
+            voice_volume,
+        ],
         outputs=[output_video, status],
     )
 
@@ -332,6 +371,12 @@ if __name__ == "__main__":
 
         if not callable(WhisperModel):
             raise RuntimeError("Faster-Whisper did not load correctly.")
+        from peft import PeftModel
+        from transformers import AutoModelForCausalLM
+        from vieneu.standard import VieNeuTTS
+
+        if not callable(PeftModel) or not callable(AutoModelForCausalLM) or not callable(VieNeuTTS):
+            raise RuntimeError("VieNeu LoRA dependencies did not load correctly.")
         cuda_devices = ctranslate2.get_cuda_device_count()
         for tool in (ffmpeg, ffprobe):
             result = subprocess.run([tool, "-version"], capture_output=True, text=True)

@@ -34,6 +34,15 @@ jobs:
             --collect-all faster_whisper `
             --collect-all ctranslate2 `
             --collect-all av `
+            --collect-all torch `
+            --collect-all torchaudio `
+            --collect-all transformers `
+            --collect-all peft `
+            --collect-all neucodec `
+            --collect-all tokenizers `
+            --collect-all safetensors `
+            --collect-all accelerate `
+            --collect-all huggingface_hub `
             app.py
           $ffmpegExe = Get-ChildItem "$env:ChocolateyInstall/lib" -Filter "ffmpeg.exe" -Recurse |
             Where-Object { $_.FullName -notlike "$env:ChocolateyInstall/bin/*" } |
