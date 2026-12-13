@@ -1,6 +1,7 @@
 import unittest
 
 from srt_parser import parse_srt
+from srt_writer import format_srt
 
 
 class ParseSrtTests(unittest.TestCase):
@@ -29,6 +30,12 @@ class ParseSrtTests(unittest.TestCase):
             "2\n00:00:02,000 --> 00:00:03,000\n<i></i>\n"
         )
         self.assertEqual(cues, [])
+
+    def test_formats_recognized_segments_as_srt(self):
+        self.assertEqual(
+            format_srt([(1.2345, 2.5, "  Xin   chào  "), (3.0, 3.0, "bỏ qua")]),
+            "1\n00:00:01,235 --> 00:00:02,500\nXin chào\n",
+        )
 
 
 if __name__ == "__main__":

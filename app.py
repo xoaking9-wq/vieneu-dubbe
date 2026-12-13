@@ -6,12 +6,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import gradio as gr
 from srt_parser import parse_srt
+from srt_writer import format_srt
 
 
 DEFAULT_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen"
@@ -71,6 +73,82 @@ def load_model(model_repo: str) -> tuple[Any, str]:
             f"theo VieNeu-TTS. Chi tiết: {exc}"
         ) from exc
     return tts, f"Đã nạp model: {repo}"
+
+
+@lru_cache(maxsize=1)
+def _load_asr_model(model_size: str) -> Any:
+    from faster_whisper import WhisperModel
+
+    return WhisperModel(model_size, device="auto", compute_type="auto")
+
+
+def transcribe_to_srt(
+    video_path: str | None,
+    model_size: str,
+    language: str | None,
+    progress: gr.Progress = gr.Progress(),
+) -> tuple[str, str]:
+    if not video_path:
+        raise gr.Error("Hãy chọn video trước.")
+    if model_size not in {"small", "medium", "large-v3-turbo"}:
+        raise gr.Error("Kích thước model nhận dạng không hợp lệ.")
+
+    ffmpeg, _ = _require_media_tools()
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    audio_path = OUTPUT_DIR / f"asr-{uuid4().hex}.wav"
+    srt_path = OUTPUT_DIR / f"subtitles-{uuid4().hex}.srt"
+    try:
+        extraction = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-i",
+                video_path,
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-c:a",
+                "pcm_s16le",
+                str(audio_path),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if extraction.returncode:
+            details = extraction.stderr.strip().splitlines()
+            message = details[-1] if details else "Không trích được âm thanh."
+            raise gr.Error(f"Không đọc được âm thanh video: {message}")
+
+        progress(0, desc="Đang nạp model nhận dạng tiếng nói")
+        model = _load_asr_model(model_size)
+        segments, info = model.transcribe(
+            str(audio_path),
+            language=language or None,
+            beam_size=5,
+            vad_filter=True,
+        )
+        rows: list[tuple[float, float, str]] = []
+        for segment in segments:
+            rows.append((segment.start, segment.end, segment.text))
+            progress(None, desc=f"Đã nhận dạng {len(rows)} đoạn")
+
+        contents = format_srt(rows)
+        if not contents:
+            raise gr.Error("Không nhận diện được lời nói trong video.")
+        srt_path.write_text(contents, encoding="utf-8")
+        return str(srt_path), (
+            f"Đã tạo {len(rows)} đoạn phụ đề "
+            f"(ngôn ngữ: {info.language}, model: {model_size}). "
+            "Bạn có thể sửa SRT rồi tạo video lồng tiếng."
+        )
+    except gr.Error:
+        raise
+    except Exception as exc:
+        raise gr.Error(f"Lỗi nhận dạng tiếng nói: {exc}") from exc
+    finally:
+        audio_path.unlink(missing_ok=True)
 
 
 def dub_video(
@@ -191,7 +269,7 @@ def dub_video(
 with gr.Blocks(title="VieNeu Dubber") as app:
     gr.Markdown(
         "# VieNeu Dubber\n"
-        "Đọc phụ đề SRT bằng VieNeu-TTS, ghép vào video và chỉnh âm lượng tiếng gốc."
+        "Tạo SRT từ tiếng video, đọc phụ đề bằng VieNeu-TTS, ghép giọng và chỉnh âm lượng tiếng gốc."
     )
     model_state = gr.State(None)
     with gr.Row():
@@ -203,6 +281,33 @@ with gr.Blocks(title="VieNeu Dubber") as app:
     with gr.Row():
         video_input = gr.File(label="Video", file_types=["video"], type="filepath")
         srt_input = gr.File(label="Phụ đề .srt", file_types=[".srt"], type="filepath")
+    with gr.Accordion("Tạo phụ đề tự động từ tiếng video", open=True):
+        with gr.Row():
+            asr_model = gr.Dropdown(
+                choices=[
+                    ("Nhẹ, nhanh (small)", "small"),
+                    ("Cân bằng (medium)", "medium"),
+                    ("Chính xác hơn (large-v3-turbo)", "large-v3-turbo"),
+                ],
+                value="large-v3-turbo",
+                label="Model nhận dạng",
+            )
+            asr_language = gr.Dropdown(
+                choices=[
+                    ("Tự nhận diện", ""),
+                    ("Tiếng Việt", "vi"),
+                    ("English", "en"),
+                ],
+                value="",
+                label="Ngôn ngữ âm thanh",
+            )
+        transcribe_button = gr.Button("Nghe video và tạo SRT")
+        transcribe_status = gr.Markdown()
+        transcribe_button.click(
+            transcribe_to_srt,
+            inputs=[video_input, asr_model, asr_language],
+            outputs=[srt_input, transcribe_status],
+        )
     voice_name = gr.Textbox(label="Tên giọng trong model", value="Ngọc Huyền")
     original_volume = gr.Slider(0, 150, value=20, step=1, label="Âm lượng tiếng gốc (%)")
     voice_volume = gr.Slider(0, 200, value=100, step=1, label="Âm lượng giọng đọc (%)")
@@ -219,10 +324,15 @@ with gr.Blocks(title="VieNeu Dubber") as app:
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         ffmpeg, ffprobe = _require_media_tools()
+        from faster_whisper import WhisperModel
+        import ctranslate2
+
+        if not callable(WhisperModel):
+            raise RuntimeError("Faster-Whisper did not load correctly.")
         for tool in (ffmpeg, ffprobe):
             result = subprocess.run([tool, "-version"], capture_output=True, text=True)
             if result.returncode:
                 raise RuntimeError(f"{Path(tool).name} failed to start: {result.stderr.strip()}")
-        print("VieNeu Dubber runtime and FFmpeg are ready.")
+        print(f"VieNeu Dubber runtime ready (CTranslate2 {ctranslate2.__version__}).")
     else:
         app.launch(server_name="127.0.0.1", inbrowser=True)
