@@ -219,8 +219,10 @@ with gr.Blocks(title="VieNeu Dubber") as app:
 if __name__ == "__main__":
     if "--self-test" in sys.argv:
         ffmpeg, ffprobe = _require_media_tools()
-        subprocess.run([ffmpeg, "-version"], capture_output=True, check=True)
-        subprocess.run([ffprobe, "-version"], capture_output=True, check=True)
+        for tool in (ffmpeg, ffprobe):
+            result = subprocess.run([tool, "-version"], capture_output=True, text=True)
+            if result.returncode:
+                raise RuntimeError(f"{Path(tool).name} failed to start: {result.stderr.strip()}")
         print("VieNeu Dubber runtime and FFmpeg are ready.")
     else:
         app.launch(server_name="127.0.0.1", inbrowser=True)
