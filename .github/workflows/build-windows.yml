@@ -1,0 +1,42 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg
+        run: choco install ffmpeg --yes --no-progress
+      - name: Install app dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+      - name: Package application
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onedir --name VieNeuDubber `
+            --collect-all gradio `
+            --collect-all vieneu `
+            --collect-all vieneu_utils `
+            app.py
+          $ffmpegDir = Split-Path (Get-Command ffmpeg.exe).Source
+          Copy-Item "$ffmpegDir/ffmpeg.exe" dist/VieNeuDubber/
+          Copy-Item "$ffmpegDir/ffprobe.exe" dist/VieNeuDubber/
+          Get-ChildItem $ffmpegDir -Filter "*.dll" | Copy-Item -Destination dist/VieNeuDubber/
+          Copy-Item README.md, LICENSE dist/VieNeuDubber/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VieNeuDubber-Windows
+          path: dist/VieNeuDubber/
+          if-no-files-found: error
