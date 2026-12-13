@@ -6,7 +6,7 @@ Repository: `vieneu-dubbe`
 
 ## Tải và dùng bản Windows
 
-[**Tải VieNeu Dubber cho Windows (.zip)**](https://github.com/xoaking9-wq/vieneu-dubbe/actions/runs/49152773871)
+[**Tải VieNeu Dubber cho Windows (.zip)**](https://github.com/xoaking9-wq/vieneu-dubbe/actions/runs/49158098138)
 
 Mở liên kết trên, đăng nhập GitHub nếu được hỏi, kéo xuống **Artifacts** rồi tải `VieNeuDubber-Windows`. Giải nén toàn bộ thư mục rồi mở `VieNeuDubber.exe` bên trong. Không chạy file khi còn nằm trong ZIP hoặc di chuyển riêng file `.exe`. Lần đầu dùng nhận dạng SRT hoặc nạp giọng cần kết nối Internet để tải model và các thành phần còn thiếu. Sau khi tải xong, các file đã cache dùng được offline; bản phát hành không đóng gói model vì dung lượng và giấy phép model chưa được xác minh.
 
