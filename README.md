@@ -1,5 +1,7 @@
 # VieNeu Dubber
 
+Repository: `vieneu-dubbe`
+
 Ứng dụng Windows/local để đọc phụ đề SRT bằng VieNeu-TTS, trộn giọng đọc vào video và điều chỉnh âm lượng âm thanh gốc. File video và phụ đề được xử lý trên máy đang chạy ứng dụng.
 
 ## Dùng bản Windows
