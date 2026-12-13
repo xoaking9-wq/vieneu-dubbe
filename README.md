@@ -4,9 +4,11 @@ Repository: `vieneu-dubbe`
 
 Ứng dụng Windows/local để nhận dạng lời nói trong video thành SRT bằng Whisper, đọc SRT bằng VieNeu-TTS, trộn giọng đọc vào video và điều chỉnh âm lượng âm thanh gốc. File video và phụ đề được xử lý trên máy đang chạy ứng dụng.
 
-## Dùng bản Windows
+## Tải và dùng bản Windows
 
-Tải artifact `VieNeuDubber-Windows` từ tab **Actions** của GitHub, giải nén toàn bộ ZIP rồi mở `VieNeuDubber.exe`. Lần đầu dùng nhận dạng SRT hoặc nạp giọng cần kết nối Internet để tải model và các thành phần còn thiếu. Sau khi tải xong, các file đã cache dùng được offline; bản phát hành không đóng gói model vì dung lượng và giấy phép model chưa được xác minh.
+[**Tải VieNeu Dubber cho Windows (.zip)**](https://github.com/xoaking9-wq/vieneu-dubbe/actions/runs/49152773871)
+
+Mở liên kết trên, đăng nhập GitHub nếu được hỏi, kéo xuống **Artifacts** rồi tải `VieNeuDubber-Windows`. Giải nén toàn bộ thư mục rồi mở `VieNeuDubber.exe` bên trong. Không chạy file khi còn nằm trong ZIP hoặc di chuyển riêng file `.exe`. Lần đầu dùng nhận dạng SRT hoặc nạp giọng cần kết nối Internet để tải model và các thành phần còn thiếu. Sau khi tải xong, các file đã cache dùng được offline; bản phát hành không đóng gói model vì dung lượng và giấy phép model chưa được xác minh.
 
 ## Cài đặt
 
