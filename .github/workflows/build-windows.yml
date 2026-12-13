@@ -35,6 +35,8 @@ jobs:
           Copy-Item "$ffmpegDir/ffprobe.exe" dist/VieNeuDubber/
           Get-ChildItem $ffmpegDir -Filter "*.dll" | Copy-Item -Destination dist/VieNeuDubber/
           Copy-Item README.md, LICENSE dist/VieNeuDubber/
+      - name: Smoke-test packaged app
+        run: .\dist\VieNeuDubber\VieNeuDubber.exe --self-test
       - uses: actions/upload-artifact@v4
         with:
           name: VieNeuDubber-Windows
