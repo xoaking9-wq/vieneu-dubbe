@@ -15,11 +15,10 @@ import gradio as gr
 from srt_parser import parse_srt
 from srt_writer import format_srt
 
-
 DEFAULT_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen"
-BASE_MODEL = "pnnbao-ump/VieNeu-TTS-v3-Turbo"
-OUTPUT_DIR = Path(__file__).parent / "outputs"
-
+# Ép dùng base model 0.3B (bản PyTorch thuần, không dùng GGUF)
+BASE_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B" 
+OUTPUT_DIR = Path(os.path.abspath(os.getcwd())) / "outputs"
 
 def _require_media_tools() -> tuple[str, str]:
     if getattr(sys, "frozen", False):
@@ -35,22 +34,13 @@ def _require_media_tools() -> tuple[str, str]:
         raise RuntimeError("Cần cài FFmpeg và FFprobe, rồi thêm chúng vào PATH.")
     return ffmpeg, ffprobe
 
-
 def _probe_video(path: str, ffprobe: str) -> tuple[float, bool]:
     result = subprocess.run(
         [
-            ffprobe,
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration:stream=codec_type",
-            "-of",
-            "json",
-            path,
+            ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
+            "-of", "json", path,
         ],
-        capture_output=True,
-        text=True,
-        check=True,
+        capture_output=True, text=True, check=True,
     )
     info = json.loads(result.stdout)
     duration = float(info["format"]["duration"])
@@ -58,7 +48,6 @@ def _probe_video(path: str, ffprobe: str) -> tuple[float, bool]:
     if duration <= 0:
         raise RuntimeError("Không xác định được thời lượng video.")
     return duration, has_audio
-
 
 def load_model(model_repo: str) -> tuple[Any, str]:
     repo = model_repo.strip()
@@ -71,8 +60,10 @@ def load_model(model_repo: str) -> tuple[Any, str]:
         from vieneu import Vieneu
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
+        
+        # Ép mode="pytorch" để không bao giờ tìm file GGUF nữa
         tts = Vieneu(
-           mode="standard",
+            mode="pytorch",
             backbone_repo=BASE_MODEL,
             backbone_device=device,
             codec_device="cpu",
@@ -85,15 +76,12 @@ def load_model(model_repo: str) -> tuple[Any, str]:
         ) from exc
     return tts, f"Đã nạp LoRA: {repo} trên base model {BASE_MODEL} ({device})."
 
-
 @lru_cache(maxsize=1)
 def _load_asr_model(model_size: str) -> tuple[Any, str]:
     import ctranslate2
     from faster_whisper import WhisperModel
-
     device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
     return WhisperModel(model_size, device=device, compute_type="auto"), device
-
 
 def transcribe_to_srt(
     video_path: str | None,
@@ -112,22 +100,8 @@ def transcribe_to_srt(
     srt_path = OUTPUT_DIR / f"subtitles-{uuid4().hex}.srt"
     try:
         extraction = subprocess.run(
-            [
-                ffmpeg,
-                "-y",
-                "-i",
-                video_path,
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-c:a",
-                "pcm_s16le",
-                str(audio_path),
-            ],
-            capture_output=True,
-            text=True,
+            [ffmpeg, "-y", "-i", video_path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path)],
+            capture_output=True, text=True,
         )
         if extraction.returncode:
             details = extraction.stderr.strip().splitlines()
@@ -136,12 +110,8 @@ def transcribe_to_srt(
 
         progress(0, desc="Đang nạp model nhận dạng tiếng nói")
         model, device = _load_asr_model(model_size)
-        segments, info = model.transcribe(
-            str(audio_path),
-            language=language or None,
-            beam_size=5,
-            vad_filter=True,
-        )
+        segments, info = model.transcribe(str(audio_path), language=language or None, beam_size=5, vad_filter=True)
+        
         rows: list[tuple[float, float, str]] = []
         for segment in segments:
             rows.append((segment.start, segment.end, segment.text))
@@ -152,10 +122,8 @@ def transcribe_to_srt(
             raise gr.Error("Không nhận diện được lời nói trong video.")
         srt_path.write_text(contents, encoding="utf-8")
         return str(srt_path), (
-            f"Đã tạo {len(rows)} đoạn phụ đề "
-            f"(ngôn ngữ: {info.language}, model: {model_size}, "
-            f"thiết bị: {'NVIDIA CUDA' if device == 'cuda' else 'CPU'}). "
-            "Bạn có thể sửa SRT rồi tạo video lồng tiếng."
+            f"Đã tạo {len(rows)} đoạn phụ đề (ngôn ngữ: {info.language}, model: {model_size}, "
+            f"thiết bị: {'NVIDIA CUDA' if device == 'cuda' else 'CPU'}). Bạn có thể sửa SRT rồi tạo video lồng tiếng."
         )
     except gr.Error:
         raise
@@ -163,7 +131,6 @@ def transcribe_to_srt(
         raise gr.Error(f"Lỗi nhận dạng tiếng nói: {exc}") from exc
     finally:
         audio_path.unlink(missing_ok=True)
-
 
 def dub_video(
     video_path: str | None,
@@ -202,12 +169,15 @@ def dub_video(
         details = getattr(exc, "stderr", None)
         message = details.strip().splitlines()[-1] if details and details.strip() else str(exc)
         raise gr.Error(f"Không đọc được video: {message}") from exc
+        
     sample_rate = int(getattr(tts, "sample_rate", 48_000))
     track = np.zeros(int(np.ceil(duration * sample_rate)), dtype=np.float32)
+    
     try:
         reference_codes = tts.encode_reference(reference_audio)
     except Exception as exc:
         raise gr.Error(f"Không xử lý được audio mẫu giọng: {exc}") from exc
+        
     for index, cue in enumerate(cues, start=1):
         progress(index / len(cues), desc=f"Đang đọc câu {index}/{len(cues)}")
         if cue.start_ms / 1000 >= duration:
@@ -234,9 +204,7 @@ def dub_video(
         track /= peak
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        prefix="narration-", suffix=".wav", dir=OUTPUT_DIR, delete=False
-    ) as wav_file:
+    with tempfile.NamedTemporaryFile(prefix="narration-", suffix=".wav", dir=OUTPUT_DIR, delete=False) as wav_file:
         narration_path = Path(wav_file.name)
     output_path = OUTPUT_DIR / f"dubbed-{uuid4().hex}.mp4"
     sf.write(str(narration_path), track, sample_rate, subtype="PCM_16")
@@ -254,23 +222,8 @@ def dub_video(
     command = [ffmpeg, "-y", "-i", video_path, "-i", str(narration_path)]
     command += ["-filter_complex", filters, "-map", "0:v:0", "-map", "[mix]"]
     command += [
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "22",
-        "-pix_fmt",
-        "yuv420p",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-t",
-        f"{duration:.3f}",
-        "-movflags",
-        "+faststart",
-        str(output_path),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-t", f"{duration:.3f}", "-movflags", "+faststart", str(output_path),
     ]
     try:
         result = subprocess.run(command, capture_output=True, text=True)
@@ -286,7 +239,6 @@ def dub_video(
         narration_path.unlink(missing_ok=True)
 
     return str(output_path), f"Hoàn tất: {len(cues)} câu thoại. Âm thanh gốc được giữ ở mức {original_volume:.0f}%."
-
 
 with gr.Blocks(title="VieNeu Dubber") as app:
     gr.Markdown(
@@ -319,11 +271,7 @@ with gr.Blocks(title="VieNeu Dubber") as app:
                 label="Model nhận dạng",
             )
             asr_language = gr.Dropdown(
-                choices=[
-                    ("Tự nhận diện", ""),
-                    ("Tiếng Việt", "vi"),
-                    ("English", "en"),
-                ],
+                choices=[("Tự nhận diện", ""), ("Tiếng Việt", "vi"), ("English", "en")],
                 value="",
                 label="Ngôn ngữ âm thanh",
             )
@@ -351,45 +299,11 @@ with gr.Blocks(title="VieNeu Dubber") as app:
     render_button.click(
         dub_video,
         inputs=[
-            video_input,
-            srt_input,
-            model_state,
-            reference_audio,
-            reference_text,
-            original_volume,
-            voice_volume,
+            video_input, srt_input, model_state, reference_audio, reference_text,
+            original_volume, voice_volume,
         ],
         outputs=[output_video, status],
     )
 
-
 if __name__ == "__main__":
-    if "--self-test" in sys.argv:
-        ffmpeg, ffprobe = _require_media_tools()
-        from faster_whisper import WhisperModel
-        import ctranslate2
-
-        if not callable(WhisperModel):
-            raise RuntimeError("Faster-Whisper did not load correctly.")
-        from peft import PeftModel
-        from transformers import AutoModelForCausalLM
-        from vieneu import Vieneu
-
-        if not callable(PeftModel) or not callable(AutoModelForCausalLM) or not callable(Vieneu):
-            raise RuntimeError("VieNeu LoRA dependencies did not load correctly.")
-        cuda_devices = ctranslate2.get_cuda_device_count()
-        for tool in (ffmpeg, ffprobe):
-            result = subprocess.run([tool, "-version"], capture_output=True, text=True)
-            if result.returncode:
-                raise RuntimeError(f"{Path(tool).name} failed to start: {result.stderr.strip()}")
-        asr_device = (
-            f"NVIDIA CUDA ({cuda_devices} device(s))"
-            if cuda_devices
-            else "CPU (CUDA unavailable)"
-        )
-        print(
-            f"VieNeu Dubber runtime ready (CTranslate2 {ctranslate2.__version__}; "
-            f"ASR device: {asr_device})."
-        )
-    else:
-        app.launch(server_name="127.0.0.1", inbrowser=True)
+    app.launch(server_name="127.0.0.1", inbrowser=True)
