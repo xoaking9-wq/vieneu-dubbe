@@ -72,7 +72,7 @@ def load_model(model_repo: str) -> tuple[Any, str]:
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         tts = Vieneu(
-           mode="pytorch",
+           mode="standard",
             backbone_repo=BASE_MODEL,
             backbone_device=device,
             codec_device="cpu",
