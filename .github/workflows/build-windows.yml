@@ -21,6 +21,7 @@ jobs:
       - name: Install app dependencies
         run: |
           python -m pip install --upgrade pip
+          pip install llama-cpp-python --extra-index-url https://pnnbao97.github.io/llama-cpp-python-v0.3.16/cpu/
           python -m pip install -r requirements.txt pyinstaller
       - name: Package application
         shell: pwsh
@@ -44,6 +45,7 @@ jobs:
             --collect-all accelerate `
             --collect-all huggingface_hub `
             --collect-all kernels `
+            --collect-all llama_cpp `
             app.py
           $ffmpegExe = Get-ChildItem "$env:ChocolateyInstall/lib" -Filter "ffmpeg.exe" -Recurse |
             Where-Object { $_.FullName -notlike "$env:ChocolateyInstall/bin/*" } |
