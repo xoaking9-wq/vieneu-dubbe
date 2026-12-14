@@ -373,9 +373,9 @@ if __name__ == "__main__":
             raise RuntimeError("Faster-Whisper did not load correctly.")
         from peft import PeftModel
         from transformers import AutoModelForCausalLM
-        from vieneu.pytorch import VieNeuTTS
+               from vieneu import Vieneu
 
-        if not callable(PeftModel) or not callable(AutoModelForCausalLM) or not callable(VieNeuTTS):
+       if not callable(PeftModel) or not callable(AutoModelForCausalLM) or not callable(Vieneu):
             raise RuntimeError("VieNeu LoRA dependencies did not load correctly.")
         cuda_devices = ctranslate2.get_cuda_device_count()
         for tool in (ffmpeg, ffprobe):
