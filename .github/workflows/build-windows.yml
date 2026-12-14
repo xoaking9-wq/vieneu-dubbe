@@ -40,6 +40,8 @@ jobs:
             --collect-all tokenizers `
             --collect-all safetensors `
             --collect-all accelerate `
+            --collect-data gradio `
+            --collect-data safehttpx `
             app.py
           $ffmpegExe = Get-ChildItem "$env:ChocolateyInstall/lib" -Filter "ffmpeg.exe" -Recurse |
             Where-Object { $_.FullName -notlike "$env:ChocolateyInstall/bin/*" } |
