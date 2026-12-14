@@ -16,9 +16,9 @@ from srt_parser import parse_srt
 from srt_writer import format_srt
 
 DEFAULT_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen"
-# Ép dùng base model 0.3B (bản PyTorch thuần, không dùng GGUF)
 BASE_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B" 
 OUTPUT_DIR = Path(os.path.abspath(os.getcwd())) / "outputs"
+
 
 def _require_media_tools() -> tuple[str, str]:
     if getattr(sys, "frozen", False):
@@ -34,12 +34,10 @@ def _require_media_tools() -> tuple[str, str]:
         raise RuntimeError("Cần cài FFmpeg và FFprobe, rồi thêm chúng vào PATH.")
     return ffmpeg, ffprobe
 
+
 def _probe_video(path: str, ffprobe: str) -> tuple[float, bool]:
     result = subprocess.run(
-        [
-            ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type",
-            "-of", "json", path,
-        ],
+        [ffprobe, "-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", path],
         capture_output=True, text=True, check=True,
     )
     info = json.loads(result.stdout)
@@ -48,6 +46,7 @@ def _probe_video(path: str, ffprobe: str) -> tuple[float, bool]:
     if duration <= 0:
         raise RuntimeError("Không xác định được thời lượng video.")
     return duration, has_audio
+
 
 def load_model(model_repo: str) -> tuple[Any, str]:
     repo = model_repo.strip()
@@ -61,13 +60,15 @@ def load_model(model_repo: str) -> tuple[Any, str]:
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         
-        # Ép mode="pytorch" để không bao giờ tìm file GGUF nữa
         tts = Vieneu(
-            mode="pytorch",
             backbone_repo=BASE_MODEL,
             backbone_device=device,
             codec_device="cpu",
         )
+        
+        if tts is None:
+            raise RuntimeError("Không thể khởi tạo Vieneu, thư viện trả về None.")
+            
         tts.load_lora_adapter(repo)
     except Exception as exc:
         raise gr.Error(
@@ -76,12 +77,14 @@ def load_model(model_repo: str) -> tuple[Any, str]:
         ) from exc
     return tts, f"Đã nạp LoRA: {repo} trên base model {BASE_MODEL} ({device})."
 
+
 @lru_cache(maxsize=1)
 def _load_asr_model(model_size: str) -> tuple[Any, str]:
     import ctranslate2
     from faster_whisper import WhisperModel
     device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
     return WhisperModel(model_size, device=device, compute_type="auto"), device
+
 
 def transcribe_to_srt(
     video_path: str | None,
@@ -131,6 +134,7 @@ def transcribe_to_srt(
         raise gr.Error(f"Lỗi nhận dạng tiếng nói: {exc}") from exc
     finally:
         audio_path.unlink(missing_ok=True)
+
 
 def dub_video(
     video_path: str | None,
@@ -239,6 +243,7 @@ def dub_video(
         narration_path.unlink(missing_ok=True)
 
     return str(output_path), f"Hoàn tất: {len(cues)} câu thoại. Âm thanh gốc được giữ ở mức {original_volume:.0f}%."
+
 
 with gr.Blocks(title="VieNeu Dubber") as app:
     gr.Markdown(
