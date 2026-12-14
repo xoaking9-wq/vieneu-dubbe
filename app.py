@@ -17,7 +17,7 @@ from srt_writer import format_srt
 
 
 DEFAULT_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen"
-BASE_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B"
+BASE_MODEL = "pnnbao-ump/VieNeu-TTS-v3-Turbo"
 OUTPUT_DIR = Path(__file__).parent / "outputs"
 
 
