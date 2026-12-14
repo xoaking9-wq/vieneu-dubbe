@@ -1,7 +1,11 @@
 from __future__ import annotations
 
-import json
 import os
+
+# Ép thư viện vieneu chỉ được dùng PyTorch, cấm dùng ONNX/GGUF
+os.environ["VIENEU_BACKEND"] = "pytorch"
+
+import json
 import shutil
 import subprocess
 import sys
