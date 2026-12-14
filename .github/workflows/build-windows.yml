@@ -27,6 +27,9 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onedir --name VieNeuDubber `
             --collect-all gradio `
+            --collect-all gradio_client `
+            --collect-all safehttpx `
+            --collect-all groovy `
             --collect-all vieneu `
             --collect-all faster_whisper `
             --collect-all ctranslate2 `
