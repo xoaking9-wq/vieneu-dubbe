@@ -373,7 +373,7 @@ if __name__ == "__main__":
             raise RuntimeError("Faster-Whisper did not load correctly.")
         from peft import PeftModel
         from transformers import AutoModelForCausalLM
-        from vieneu.standard import VieNeuTTS
+        from vieneu.pytorch import VieNeuTTS
 
         if not callable(PeftModel) or not callable(AutoModelForCausalLM) or not callable(VieNeuTTS):
             raise RuntimeError("VieNeu LoRA dependencies did not load correctly.")
