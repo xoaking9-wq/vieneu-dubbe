@@ -1,6 +1,6 @@
 gradio>=5.0
 numpy>=1.26
 soundfile>=0.12
-vieneu[legacy]>=0.3 --extra-index-url https://pnnbao97.github.io/llama-cpp-python-v0.3.16/cpu/
-peft>=0.13
+vieneu>=0.3
+peft>=0.14
 faster-whisper>=1.0
