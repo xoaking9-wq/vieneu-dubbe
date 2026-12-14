@@ -1,26 +1,24 @@
 from __future__ import annotations
 
-import os
-
-# Ép thư viện vieneu chỉ được dùng PyTorch, cấm dùng ONNX/GGUF
-os.environ["VIENEU_BACKEND"] = "pytorch"
-
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import gradio as gr
+
 from srt_parser import parse_srt
 from srt_writer import format_srt
 
 DEFAULT_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B-lora-ngoc-huyen"
-BASE_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B" 
+BASE_MODEL = "pnnbao-ump/VieNeu-TTS-0.3B"
 OUTPUT_DIR = Path(os.path.abspath(os.getcwd())) / "outputs"
 
 
@@ -58,27 +56,33 @@ def load_model(model_repo: str) -> tuple[Any, str]:
         raise gr.Error("Nhập LoRA model repository trên Hugging Face.")
     if "lora" not in repo.lower():
         raise gr.Error("Model Ngọc Huyền cần một repository LoRA tương thích với VieNeu-TTS-0.3B.")
+
     try:
         import torch
         from vieneu import Vieneu
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        
+
+        # mode="standard" = đường PyTorch cho model đời cũ (0.3B).
+        # Nếu không truyền mode, SDK mới mặc định chạy v3 Turbo/ONNX -> lỗi 404
+        # (không tìm thấy onnx_update/vieneu_prefill.onnx trong repo 0.3B).
         tts = Vieneu(
+            mode="standard",
             backbone_repo=BASE_MODEL,
             backbone_device=device,
             codec_device="cpu",
         )
-        
         if tts is None:
             raise RuntimeError("Không thể khởi tạo Vieneu, thư viện trả về None.")
-            
+
         tts.load_lora_adapter(repo)
     except Exception as exc:
+        traceback.print_exc()  # in lỗi đầy đủ ra cửa sổ terminal để dễ tìm nguyên nhân
         raise gr.Error(
             "Không tải được LoRA Ngọc Huyền. Hãy kiểm tra model ID/quyền truy cập, "
             f"kết nối Internet và base model {BASE_MODEL}. Chi tiết: {exc}"
         ) from exc
+
     return tts, f"Đã nạp LoRA: {repo} trên base model {BASE_MODEL} ({device})."
 
 
@@ -86,6 +90,7 @@ def load_model(model_repo: str) -> tuple[Any, str]:
 def _load_asr_model(model_size: str) -> tuple[Any, str]:
     import ctranslate2
     from faster_whisper import WhisperModel
+
     device = "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
     return WhisperModel(model_size, device=device, compute_type="auto"), device
 
@@ -105,6 +110,7 @@ def transcribe_to_srt(
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     audio_path = OUTPUT_DIR / f"asr-{uuid4().hex}.wav"
     srt_path = OUTPUT_DIR / f"subtitles-{uuid4().hex}.srt"
+
     try:
         extraction = subprocess.run(
             [ffmpeg, "-y", "-i", video_path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path)],
@@ -118,7 +124,7 @@ def transcribe_to_srt(
         progress(0, desc="Đang nạp model nhận dạng tiếng nói")
         model, device = _load_asr_model(model_size)
         segments, info = model.transcribe(str(audio_path), language=language or None, beam_size=5, vad_filter=True)
-        
+
         rows: list[tuple[float, float, str]] = []
         for segment in segments:
             rows.append((segment.start, segment.end, segment.text))
@@ -127,6 +133,7 @@ def transcribe_to_srt(
         contents = format_srt(rows)
         if not contents:
             raise gr.Error("Không nhận diện được lời nói trong video.")
+
         srt_path.write_text(contents, encoding="utf-8")
         return str(srt_path), (
             f"Đã tạo {len(rows)} đoạn phụ đề (ngôn ngữ: {info.language}, model: {model_size}, "
@@ -135,6 +142,7 @@ def transcribe_to_srt(
     except gr.Error:
         raise
     except Exception as exc:
+        traceback.print_exc()
         raise gr.Error(f"Lỗi nhận dạng tiếng nói: {exc}") from exc
     finally:
         audio_path.unlink(missing_ok=True)
@@ -160,10 +168,12 @@ def dub_video(
         raise gr.Error("Nhập chính xác nội dung được nói trong audio mẫu.")
 
     ffmpeg, ffprobe = _require_media_tools()
+
     try:
         srt_contents = Path(srt_path).read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise gr.Error(f"Không đọc được file SRT: {exc}") from exc
+
     cues = parse_srt(srt_contents)
     if not cues:
         raise gr.Error("Không tìm thấy câu thoại hợp lệ trong file SRT.")
@@ -177,15 +187,16 @@ def dub_video(
         details = getattr(exc, "stderr", None)
         message = details.strip().splitlines()[-1] if details and details.strip() else str(exc)
         raise gr.Error(f"Không đọc được video: {message}") from exc
-        
+
     sample_rate = int(getattr(tts, "sample_rate", 48_000))
     track = np.zeros(int(np.ceil(duration * sample_rate)), dtype=np.float32)
-    
+
     try:
         reference_codes = tts.encode_reference(reference_audio)
     except Exception as exc:
+        traceback.print_exc()
         raise gr.Error(f"Không xử lý được audio mẫu giọng: {exc}") from exc
-        
+
     for index, cue in enumerate(cues, start=1):
         progress(index / len(cues), desc=f"Đang đọc câu {index}/{len(cues)}")
         if cue.start_ms / 1000 >= duration:
@@ -199,6 +210,7 @@ def dub_video(
                 apply_watermark=False,
             )
         except Exception as exc:
+            traceback.print_exc()
             raise gr.Error(f"Lỗi tạo giọng ở câu {index}: {exc}") from exc
 
         speech = np.asarray(speech, dtype=np.float32).reshape(-1)
@@ -233,6 +245,7 @@ def dub_video(
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-t", f"{duration:.3f}", "-movflags", "+faststart", str(output_path),
     ]
+
     try:
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode:
@@ -255,6 +268,7 @@ with gr.Blocks(title="VieNeu Dubber") as app:
         "Tạo SRT từ tiếng video, đọc phụ đề bằng VieNeu-TTS, ghép giọng và chỉnh âm lượng tiếng gốc."
     )
     model_state = gr.State(None)
+
     with gr.Row():
         model_repo = gr.Textbox(
             label="Ngọc Huyền LoRA (Hugging Face model)",
@@ -268,6 +282,7 @@ with gr.Blocks(title="VieNeu Dubber") as app:
     with gr.Row():
         video_input = gr.File(label="Video", file_types=["video"], type="filepath")
         srt_input = gr.File(label="Phụ đề .srt", file_types=[".srt"], type="filepath")
+
     with gr.Accordion("Tạo phụ đề tự động từ tiếng video", open=True):
         with gr.Row():
             asr_model = gr.Dropdown(
@@ -291,6 +306,7 @@ with gr.Blocks(title="VieNeu Dubber") as app:
             inputs=[video_input, asr_model, asr_language],
             outputs=[srt_input, transcribe_status],
         )
+
     reference_audio = gr.Audio(
         label="Audio mẫu giọng Ngọc Huyền (nên dùng đoạn rõ tiếng)",
         type="filepath",
@@ -313,6 +329,7 @@ with gr.Blocks(title="VieNeu Dubber") as app:
         ],
         outputs=[output_video, status],
     )
+
 
 if __name__ == "__main__":
     app.launch(server_name="127.0.0.1", inbrowser=True)
